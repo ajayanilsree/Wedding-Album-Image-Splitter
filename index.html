@@ -1,0 +1,372 @@
+AI Wedding Album Image Splitter Website
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MD Wedding Films - Album Image Splitter</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+<style>
+    *{
+        margin:0;
+        padding:0;
+        box-sizing:border-box;
+        font-family:Arial, sans-serif;
+    }
+
+    body{
+        background:#0f0f0f;
+        color:white;
+        min-height:100vh;
+        display:flex;
+        justify-content:center;
+        align-items:center;
+        padding:30px;
+    }
+
+    .container{
+        width:100%;
+        max-width:1000px;
+        background:#1b1b1b;
+        padding:30px;
+        border-radius:20px;
+        box-shadow:0 0 30px rgba(0,0,0,0.5);
+    }
+
+    h1{
+        text-align:center;
+        margin-bottom:10px;
+        font-size:34px;
+    }
+
+    .subtitle{
+        text-align:center;
+        color:#ccc;
+        margin-bottom:30px;
+    }
+
+    .upload-box{
+        border:2px dashed #666;
+        padding:50px;
+        border-radius:15px;
+        text-align:center;
+        cursor:pointer;
+        transition:0.3s;
+    }
+
+    .upload-box:hover{
+        border-color:#fff;
+        background:#252525;
+    }
+
+    input{
+        display:none;
+    }
+
+    button{
+        background:#ffffff;
+        color:black;
+        border:none;
+        padding:14px 25px;
+        border-radius:10px;
+        cursor:pointer;
+        font-size:16px;
+        margin-top:20px;
+        font-weight:bold;
+    }
+
+    button:hover{
+        background:#ddd;
+    }
+
+    #status{
+        margin-top:25px;
+        text-align:center;
+        font-size:18px;
+        color:#00ff88;
+    }
+
+    #counter{
+        margin-top:20px;
+        text-align:center;
+        font-size:50px;
+        font-weight:bold;
+        color:#00ff88;
+    }
+
+    .footer{
+        margin-top:40px;
+        text-align:center;
+        color:#aaa;
+        font-size:14px;
+    }
+
+    .preview-grid{
+        margin-top:30px;
+        display:grid;
+        grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
+        gap:15px;
+    }
+
+    .preview-grid img{
+        width:100%;
+        border-radius:10px;
+        border:2px solid #333;
+    }
+
+</style>
+</head>
+<body>
+
+<div class="container">
+
+    <h1>Wedding Album Image Splitter</h1>
+
+    <div class="subtitle">
+        Upload wedding album JPG sheets and automatically separate all photos in HD quality
+    </div>
+
+    <label class="upload-box">
+        <input type="file" id="fileInput" multiple accept="image/*">
+        <h2>Click Here To Upload Album Sheets</h2>
+        <p>Supports Multiple JPG Files</p>
+    </label>
+
+    <div style="text-align:center;">
+        <button onclick="processImages()">Separate Images</button>
+    </div>
+
+    <div id="counter">0</div>
+
+    <div id="status"></div>
+
+    <div class="preview-grid" id="preview"></div>
+
+    <div class="footer">
+        developed by MD WEDDING FILMS
+    </div>
+
+</div>
+
+<script>
+
+let files = [];
+let totalSeparated = 0;
+
+document.getElementById("fileInput").addEventListener("change", (e)=>{
+    files = [...e.target.files];
+    document.getElementById("status").innerHTML =
+        files.length + " album sheets uploaded";
+});
+
+async function processImages(){
+
+    if(files.length === 0){
+        alert("Upload album sheets first");
+        return;
+    }
+
+    const zip = new JSZip();
+    const preview = document.getElementById("preview");
+    preview.innerHTML = "";
+
+    totalSeparated = 0;
+    updateCounter(0);
+
+    document.getElementById("status").innerHTML =
+        "Processing images...";
+
+    for(let fileIndex = 0; fileIndex < files.length; fileIndex++){
+
+        const file = files[fileIndex];
+
+        const img = await loadImage(file);
+
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+
+        canvas.width = img.width;
+        canvas.height = img.height;
+
+        ctx.drawImage(img,0,0);
+
+        const imageData = ctx.getImageData(0,0,canvas.width,canvas.height);
+
+        const boxes = detectPhotos(imageData, canvas.width, canvas.height);
+
+        for(let i=0;i<boxes.length;i++){
+
+            const box = boxes[i];
+
+            const cutCanvas = document.createElement("canvas");
+            const cutCtx = cutCanvas.getContext("2d");
+
+            cutCanvas.width = box.w;
+            cutCanvas.height = box.h;
+
+            cutCtx.drawImage(
+                img,
+                box.x,
+                box.y,
+                box.w,
+                box.h,
+                0,
+                0,
+                box.w,
+                box.h
+            );
+
+            const blob = await new Promise(resolve =>
+                cutCanvas.toBlob(resolve, "image/jpeg", 1.0)
+            );
+
+            const filename =
+                file.name.replace(/\.[^/.]+$/, "") +
+                "_photo_" + (i+1) + ".jpg";
+
+            zip.file(filename, blob);
+
+            const imageURL = URL.createObjectURL(blob);
+
+            const previewImg = document.createElement("img");
+            previewImg.src = imageURL;
+            preview.appendChild(previewImg);
+
+            totalSeparated++;
+            updateCounter(totalSeparated);
+        }
+    }
+
+    document.getElementById("status").innerHTML =
+        "Creating ZIP file...";
+
+    const zipBlob = await zip.generateAsync({type:"blob"});
+
+    saveAs(zipBlob, "Separated_Wedding_Images.zip");
+
+    document.getElementById("status").innerHTML =
+        "Done! All images downloaded in ZIP.";
+
+}
+
+function loadImage(file){
+
+    return new Promise((resolve)=>{
+
+        const img = new Image();
+
+        img.onload = ()=>resolve(img);
+
+        img.src = URL.createObjectURL(file);
+
+    });
+
+}
+
+function updateCounter(value){
+
+    document.getElementById("counter").innerHTML = value;
+
+}
+
+function detectPhotos(imageData, width, height){
+
+    const data = imageData.data;
+
+    const visited = new Uint8Array(width * height);
+
+    const boxes = [];
+
+    function isWhite(r,g,b){
+        return r > 240 && g > 240 && b > 240;
+    }
+
+    function getIndex(x,y){
+        return (y * width + x);
+    }
+
+    for(let y=0; y<height; y+=5){
+
+        for(let x=0; x<width; x+=5){
+
+            const idx = (y * width + x) * 4;
+
+            const r = data[idx];
+            const g = data[idx+1];
+            const b = data[idx+2];
+
+            if(!isWhite(r,g,b) && !visited[getIndex(x,y)]){
+
+                let minX=x;
+                let minY=y;
+                let maxX=x;
+                let maxY=y;
+
+                const stack = [[x,y]];
+
+                while(stack.length){
+
+                    const [cx,cy] = stack.pop();
+
+                    if(cx<0 || cy<0 || cx>=width || cy>=height)
+                        continue;
+
+                    const pIndex = getIndex(cx,cy);
+
+                    if(visited[pIndex])
+                        continue;
+
+                    visited[pIndex]=1;
+
+                    const idx2 = (cy * width + cx) * 4;
+
+                    const rr = data[idx2];
+                    const gg = data[idx2+1];
+                    const bb = data[idx2+2];
+
+                    if(isWhite(rr,gg,bb))
+                        continue;
+
+                    minX = Math.min(minX,cx);
+                    minY = Math.min(minY,cy);
+                    maxX = Math.max(maxX,cx);
+                    maxY = Math.max(maxY,cy);
+
+                    stack.push([cx+5,cy]);
+                    stack.push([cx-5,cy]);
+                    stack.push([cx,cy+5]);
+                    stack.push([cx,cy-5]);
+
+                }
+
+                const w = maxX - minX;
+                const h = maxY - minY;
+
+                if(w > 200 && h > 200){
+
+                    boxes.push({
+                        x: Math.max(0,minX-5),
+                        y: Math.max(0,minY-5),
+                        w: Math.min(width-minX,w+10),
+                        h: Math.min(height-minY,h+10)
+                    });
+
+                }
+
+            }
+
+        }
+
+    }
+
+    return boxes;
+
+}
+
+</script>
+
+</body>
+</html>
